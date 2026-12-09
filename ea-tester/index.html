@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EAテスター</title>
+<meta name="claude:search" content="ブラウザで動くEA（自動売買プログラム）のバックテスター。価格データのCSVを読み込み、JavaScriptで売買ロジックを書いて検証し、損益曲線・勝率・プロフィットファクター・最大ドローダウン・取引履歴を表示する。パラメータの総当たり最適化もできる。MT4/MT5のストラテジーテスターに似たツール。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/*
+VOICE: 計器のように正確で静か。トレーダーの作業机。
+IDEA: ストラテジーテスターのレポート用紙。数字が主役の一枚。
+PICTURE: 大きな損益曲線と、ミントの帯に置いた純損益。
+COLOUR and TYPE: 白黒＋ミント一色。Space Grotesk 700 + Inter。
+LAYOUT: 上段に数字の帯と曲線、中段にコードと設定、下段に結果表。
+*/
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0b0b);--ink:light-dark(#0b0b0b,#f1f1f1);--mute:light-dark(#5c5c5c,#a3a3a3);--line:light-dark(#e2e2e2,#262626);--soft:light-dark(#f5f5f5,#151515);--mint:#b8f5d0;--field:light-dark(#b8f5d0,#0f1d16);--fink:light-dark(#0b0b0b,#b8f5d0);--acc:light-dark(#0d8a4f,#b8f5d0);--neg:light-dark(#c62f36,#ff8a8f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Hiragino Sans","Noto Sans JP","Yu Gothic",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Space Grotesk",Inter,"Hiragino Sans",sans-serif;font-weight:700}
+h2{font-size:20px;margin:0 0 12px;line-height:1.2}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1360px;margin:0 auto}
+.hero{display:grid;grid-template-columns:minmax(0,390px) minmax(0,1fr);border-bottom:1px solid var(--line)}
+.field{background:var(--field);color:var(--fink);padding:clamp(20px,3vw,36px) max(3vw,16px)}
+.field h1{font-size:32px;line-height:1.05;margin:0}
+.field .sub{margin:6px 0 22px;font-size:14px;opacity:.8}
+.big{font-size:clamp(34px,4.4vw,52px);line-height:1;letter-spacing:-.01em;white-space:nowrap}
+.lbl{font-size:13px;opacity:.75}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;margin-top:22px}
+.kv b{display:block;font:600 18px/1.2 "Space Grotesk",Inter,sans-serif;white-space:nowrap}
+.dname{margin-top:22px;font-size:13px;opacity:.8;overflow-wrap:anywhere}
+.chart{padding:16px max(2vw,12px) 12px;display:flex;flex-direction:column}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+.tab{font:inherit;font-size:14px;background:none;border:1px solid transparent;color:var(--mute);padding:8px 12px;min-height:40px;border-radius:8px;cursor:pointer}
+.tab[aria-selected=true]{border-color:var(--ink);color:var(--ink)}
+.legend{margin-left:auto;font-size:13px;color:var(--mute);display:flex;gap:14px}
+.legend i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:6px;background:var(--ink)}
+.legend .e i{background:var(--acc)}
+.fig{position:relative;flex:1;min-height:340px;margin-top:8px}.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.work{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:24px}
+.card{border:1px solid var(--line);border-radius:12px;padding:16px}
+.edhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}.edhead h2{margin:0 auto 0 0}
+textarea{width:100%;min-height:440px;resize:vertical;font:14px/1.5 ui-monospace,"SF Mono",Menlo,Consolas,monospace;tab-size:2;background:var(--soft);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:12px;white-space:pre;overflow:auto}
+input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:44px;width:100%}
+input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--acc)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.btn{font:600 15px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer;white-space:nowrap}
+.btn.pri{background:var(--ink);color:var(--bg)}
+.btn:disabled{opacity:.4;cursor:default}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label.f{display:block;font-size:13px;color:var(--mute)}label.f input,label.f select{margin-top:4px}
+.side{display:flex;flex-direction:column;gap:16px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.hint{font-size:13px;color:var(--mute);margin:8px 0 0}
+.err{color:var(--neg);font-size:14px;white-space:pre-wrap;margin:8px 0 0}
+.prm{width:100%;border-collapse:collapse;font-size:14px}
+.prm th{font-weight:500;color:var(--mute);font-size:13px;text-align:left;padding:4px}
+.prm td{padding:4px}.prm td:first-child{font-family:ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+.prm input{padding:6px 8px;min-height:40px}
+.bar{height:6px;background:var(--soft);border-radius:3px;overflow:hidden;margin-top:10px}.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .15s}
+table.t{width:100%;border-collapse:collapse;font-size:14px}
+.t th{font-weight:500;color:var(--mute);text-align:left;padding:8px;border-bottom:1px solid var(--ink);white-space:nowrap;font-size:13px}
+.t td{padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.t .n{text-align:right;font-variant-numeric:tabular-nums}
+.t tbody tr.click{cursor:pointer}.t tbody tr.click:hover{background:var(--soft)}
+.neg{color:var(--neg)}.pos{color:var(--acc)}
+details{margin-top:12px;font-size:14px}summary{cursor:pointer;color:var(--mute);min-height:32px}
+details code,pre{font:13px/1.6 ui-monospace,Menlo,Consolas,monospace}
+pre{background:var(--soft);padding:12px;border-radius:8px;margin:8px 0 0}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+.drop{border:1px dashed var(--mute);border-radius:8px;padding:12px;text-align:center;font-size:14px;color:var(--mute)}
+.drop.on{border-color:var(--acc);color:var(--acc)}
+.status{font-size:13px;color:var(--mute);margin-left:auto}
+.empty{color:var(--mute);padding:24px 8px;font-size:14px}
+@media(max-width:900px){.hero,.work{grid-template-columns:minmax(0,1fr)}.field .kv{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:600px){table{font-size:13px}.field .kv{grid-template-columns:1fr 1fr}.legend{display:none}textarea{min-height:320px}.fig{min-height:280px}}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="field">
+    <h1>EAテスター</h1>
+    <p class="sub">売買ロジックを書いて、過去の値動きで検証する</p>
+    <div class="lbl">純損益</div>
+    <div class="big" id="net">—</div>
+    <div class="lbl" id="netp" style="margin-top:6px">&nbsp;</div>
+    <div class="kv" id="kv"></div>
+    <div class="dname" id="dname"></div>
+  </div>
+  <div class="chart">
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="true" data-mode="eq">損益曲線</button>
+      <button class="tab" role="tab" aria-selected="false" data-mode="px">価格と売買</button>
+      <span class="legend" id="legend"><span><i></i>残高</span><span class="e"><i></i>有効証拠金</span></span>
+    </div>
+    <div class="fig"><canvas id="cv"></canvas></div>
+  </div>
+</header>
+
+<main class="band"><div class="wrap work">
+  <section class="card">
+    <div class="edhead">
+      <h2>売買ロジック</h2>
+      <select id="tpl" aria-label="テンプレート" style="width:auto">
+        <option value="">テンプレートを読み込む…</option>
+        <option value="ma">移動平均クロス</option>
+        <option value="rsi">RSI逆張り</option>
+        <option value="bb">ボリンジャーブレイク＋ATRトレール</option>
+        <option value="blank">空のひな形</option>
+      </select>
+    </div>
+    <textarea id="code" spellcheck="false" aria-label="売買ロジックのコード"></textarea>
+    <div class="err" id="err"></div>
+    <details>
+      <summary>書き方（ea の関数一覧）</summary>
+      <pre>// params: { 名前: [初期値, 最小, 最大, ステップ] }  → 右の表に出て最適化できる
+// onBar(ea, p): 足が確定するたびに呼ばれる。注文は次の足の始値で約定。
+
+ea.open(s) ea.high(s) ea.low(s) ea.close(s)   // s本前の値（0=今の確定足）
+ea.time(s) ea.hour(s) ea.weekday(s)            // 時刻(ms) / 時 / 曜日(0=日)
+ea.sma(期間,s,'close') ea.ema(期間,s,'close')  // 第3引数: open/high/low/close
+ea.rsi(期間,s)  ea.atr(期間,s)  ea.std(期間,s)
+ea.bands(期間,偏差,s)  → {upper, mid, lower}
+ea.highest(期間,s,'high')  ea.lowest(期間,s,'low')
+
+ea.buy({sl, tp, lots, comment})   // sl/tp は pips（0か省略でなし）
+ea.sell({sl, tp, lots, comment})  // 逆ポジションがあればドテン
+ea.exit()                          // 保有ポジションを決済
+ea.pos   // null か {dir:1|-1, entry, sl, tp, lots, openIdx}
+         // ea.pos.sl = 価格 でストップ変更（トレール）
+ea.balance ea.equity ea.pip ea.i ea.bars
+ea.log(...)                        // 「ログ」タブに表示
+onInit(ea, p)                      // 任意: テスト開始時に1回</pre>
+      <p class="hint">ポジションは常に1つ。価格データはBid、買いはスプレッド分高く約定。同じ足でSLとTPの両方に届いた場合はSLを優先（保守的）。損益の通貨は決済通貨（USDJPYなら円）。</p>
+    </details>
+  </section>
+
+  <aside class="side">
+    <section class="card">
+      <h2>価格データ</h2>
+      <div class="drop" id="drop">CSVをここにドロップ、または
+        <label style="text-decoration:underline;cursor:pointer">ファイルを選ぶ<input type="file" id="file" accept=".csv,.txt,text/csv" hidden></label>
+      </div>
+      <div class="row" style="margin-top:10px"><button class="btn" id="sample">サンプルを生成</button></div>
+      <p class="hint">MT4/MT5の履歴エクスポート、または 日時,始値,高値,安値,終値 の列を持つCSV。</p>
+      <div class="err" id="derr"></div>
+    </section>
+    <section class="card">
+      <h2>取引条件</h2>
+      <div class="grid2">
+        <label class="f">初期資金<input type="number" id="s_balance" value="10000" step="any"></label>
+        <label class="f">ロット<input type="number" id="s_lots" value="0.1" step="0.01" min="0.01"></label>
+        <label class="f">スプレッド (pips)<input type="number" id="s_spread" value="1" step="0.1" min="0"></label>
+        <label class="f">手数料 (1ロット往復)<input type="number" id="s_commission" value="0" step="any" min="0"></label>
+        <label class="f">1pip の値幅<input type="number" id="s_pip" value="0.0001" step="any" min="0"></label>
+        <label class="f">1ロットの数量<input type="number" id="s_contract" value="100000" step="any" min="1"></label>
+      </div>
+      <p class="hint">1pip: 通常0.0001、円ペア0.01、ゴールド0.1。データ読込時に自動推定。</p>
+    </section>
+    <section class="card">
+      <h2>パラメータ</h2>
+      <div class="scroll"><table class="prm"><thead><tr><th>名前</th><th>値</th><th title="最適化に含める">最適化</th><th>最小</th><th>最大</th><th>刻み</th></tr></thead><tbody id="prm"></tbody></table></div>
+      <div class="grid2" style="margin-top:12px">
+        <label class="f">最適化の基準<select id="crit"><option value="net">純損益</option><option value="pf">プロフィットファクター</option><option value="rf">リカバリーファクター</option><option value="ddp">最大DD%（小さい順）</option><option value="exp">期待利得</option></select></label>
+        <label class="f">最低取引数<input type="number" id="minT" value="10" min="0"></label>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button class="btn pri" id="run">バックテスト</button>
+        <button class="btn" id="opt">最適化</button>
+        <button class="btn" id="stop" disabled>停止</button>
+        <span class="status" id="status"></span>
+      </div>
+      <div class="bar" id="pbar" hidden><i></i></div>
+    </section>
+  </aside>
+</div></main>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="tabs" role="tablist" id="otabs">
+    <button class="tab" role="tab" aria-selected="true" data-o="trades">取引履歴</button>
+    <button class="tab" role="tab" aria-selected="false" data-o="optr">最適化結果</button>
+    <button class="tab" role="tab" aria-selected="false" data-o="logs">ログ</button>
+    <button class="btn" id="copy" style="margin-left:auto">取引をCSVでコピー</button>
+  </div>
+  <div id="o_trades" class="scroll" style="margin-top:12px"></div>
+  <div id="o_optr" class="scroll" style="margin-top:12px" hidden><p class="empty">「最適化」を押すと、チェックしたパラメータを総当たりして結果をここに並べます。行をクリックするとその値でテストします。</p></div>
+  <div id="o_logs" style="margin-top:12px" hidden><pre id="logs">ea.log() の出力がここに出ます。</pre></div>
+</div></section>
+
+<script type="text/plain" id="engine">
+let D=null,N=0,cache=new Map(),factory=null,src=null;
+function compile(code){
+  if(code===src&&factory)return;
+  factory=null;
+  factory=new Function('"use strict";\n'+code+'\n;return{params:typeof params!=="undefined"?params:{},onInit:typeof onInit==="function"?onInit:null,onBar:typeof onBar==="function"?onBar:null};');
+  src=code;
+}
+const I=n=>Math.max(1,Math.round(+n||1));
+function ind(k,f){let a=cache.get(k);if(!a){a=f();cache.set(k,a)}return a}
+function sma(x,n){const o=new Float64Array(N).fill(NaN);let s=0;for(let i=0;i<N;i++){s+=x[i];if(i>=n)s-=x[i-n];if(i>=n-1)o[i]=s/n}return o}
+function ema(x,n){const o=new Float64Array(N).fill(NaN),k=2/(n+1);let s=0;for(let i=0;i<N;i++){if(i<n){s+=x[i];if(i===n-1)o[i]=s/n}else o[i]=x[i]*k+o[i-1]*(1-k)}return o}
+function std(x,n){const o=new Float64Array(N).fill(NaN);let s=0,q=0;for(let i=0;i<N;i++){s+=x[i];q+=x[i]*x[i];if(i>=n){s-=x[i-n];q-=x[i-n]*x[i-n]}if(i>=n-1){const m=s/n;o[i]=Math.sqrt(Math.max(0,q/n-m*m))}}return o}
+function rsi(c,n){const o=new Float64Array(N).fill(NaN);let g=0,l=0;const v=()=>l===0?100:100-100/(1+g/l);
+  for(let i=1;i<N;i++){const d=c[i]-c[i-1],u=d>0?d:0,w=d<0?-d:0;
+    if(i<=n){g+=u;l+=w;if(i===n){g/=n;l/=n;o[i]=v()}}else{g=(g*(n-1)+u)/n;l=(l*(n-1)+w)/n;o[i]=v()}}return o}
+function atr(n){const H=D.high,L=D.low,C=D.close,o=new Float64Array(N).fill(NaN);let a=0;
+  for(let i=0;i<N;i++){const tr=i?Math.max(H[i]-L[i],Math.abs(H[i]-C[i-1]),Math.abs(L[i]-C[i-1])):H[i]-L[i];
+    if(i<n){a+=tr;if(i===n-1){a/=n;o[i]=a}}else{a=(a*(n-1)+tr)/n;o[i]=a}}return o}
+
+function stats(t,S,dd,ddp){
+  let gp=0,gl=0,w=0,cl=0,mcl=0,lw=0,ln=0,sw=0,sn=0,bars=0;
+  for(const x of t){if(x.profit>0){gp+=x.profit;w++;cl=0}else{gl-=x.profit;cl++;if(cl>mcl)mcl=cl}
+    if(x.dir>0){ln++;if(x.profit>0)lw++}else{sn++;if(x.profit>0)sw++}bars+=x.ci-x.oi}
+  const n=t.length,net=gp-gl;
+  return{net,gp,gl,n,w,win:n?w/n:0,pf:gl?gp/gl:(gp?Infinity:0),avgW:w?gp/w:0,avgL:n-w?gl/(n-w):0,exp:n?net/n:0,
+    dd,ddp,rf:dd?net/dd:(net>0?Infinity:0),mcl,ln,lw,sn,sw,bars:n?bars/n:0,ret:net/S.balance};
+}
+
+function run(p,S,full){
+  const O=D.open,H=D.high,L=D.low,C=D.close,T=D.time;
+  const pip=S.pip,spr=S.spread*pip,cs=S.contract,comm=S.commission;
+  let bal=S.balance,pos=null,pend=null,peak=bal,dd=0,ddp=0,i=0;
+  const trades=[],logs=[],balA=full?new Float64Array(N):null,eqA=full?new Float64Array(N):null;
+  const inst=factory();
+  function openPos(o,px){const dir=o.dir,lots=+o.lots>0?+o.lots:S.lots,entry=dir>0?px+spr:px;
+    pos={dir,lots,entry,sl:+o.sl>0?entry-dir*o.sl*pip:null,tp:+o.tp>0?entry+dir*o.tp*pip:null,openIdx:i,comment:o.comment||''}}
+  function closePos(px,why){const pr=(px-pos.entry)*pos.dir*cs*pos.lots-comm*pos.lots;bal+=pr;
+    trades.push({dir:pos.dir,lots:pos.lots,oi:pos.openIdx,ci:i,entry:pos.entry,exit:px,pips:(px-pos.entry)*pos.dir/pip,profit:pr,bal,why,comment:pos.comment});pos=null}
+  function stops(){const d=pos.dir,a=d>0?0:spr,o=O[i]+a,h=H[i]+a,l=L[i]+a,sl=pos.sl,tp=pos.tp;
+    if(d>0){if(sl!=null&&o<=sl)return closePos(o,'SL');if(tp!=null&&o>=tp)return closePos(o,'TP');
+      if(sl!=null&&l<=sl)return closePos(sl,'SL');if(tp!=null&&h>=tp)return closePos(tp,'TP')}
+    else{if(sl!=null&&o>=sl)return closePos(o,'SL');if(tp!=null&&o<=tp)return closePos(o,'TP');
+      if(sl!=null&&h>=sl)return closePos(sl,'SL');if(tp!=null&&l<=tp)return closePos(tp,'TP')}}
+  const at=(a,s)=>a[i-(s|0)],sr=k=>D[k]||C;
+  const ext=(n,s,k,mx)=>{n=I(n);const a=sr(k);let m=mx?-Infinity:Infinity;for(let j=i-(s|0);j>i-(s|0)-n;j--){if(j<0)return NaN;m=mx?Math.max(m,a[j]):Math.min(m,a[j])}return m};
+  const ea={
+    get i(){return i},get bars(){return N},p,
+    open:s=>at(O,s),high:s=>at(H,s),low:s=>at(L,s),close:s=>at(C,s),time:s=>at(T,s),
+    hour:s=>new Date(at(T,s)).getUTCHours(),weekday:s=>new Date(at(T,s)).getUTCDay(),
+    sma:(n,s,k='close')=>{n=I(n);return at(ind('s'+k+n,()=>sma(sr(k),n)),s)},
+    ema:(n,s,k='close')=>{n=I(n);return at(ind('e'+k+n,()=>ema(sr(k),n)),s)},
+    std:(n,s,k='close')=>{n=I(n);return at(ind('d'+k+n,()=>std(sr(k),n)),s)},
+    rsi:(n,s)=>{n=I(n);return at(ind('r'+n,()=>rsi(C,n)),s)},
+    atr:(n,s)=>{n=I(n);return at(ind('a'+n,()=>atr(n)),s)},
+    bands:(n,dv=2,s)=>{const m=ea.sma(n,s),d=ea.std(n,s);return{upper:m+dv*d,mid:m,lower:m-dv*d}},
+    highest:(n,s,k='high')=>ext(n,s,k,true),lowest:(n,s,k='low')=>ext(n,s,k,false),
+    get pos(){return pos},get balance(){return bal},get pip(){return pip},get spread(){return spr},
+    get equity(){return pos?bal+((pos.dir>0?C[i]:C[i]+spr)-pos.entry)*pos.dir*cs*pos.lots:bal},
+    buy:(o={})=>{(pend=pend||{}).open={...o,dir:1}},sell:(o={})=>{(pend=pend||{}).open={...o,dir:-1}},
+    exit:()=>{(pend=pend||{}).exit=true;pend.open=null},
+    log:(...a)=>{if(full&&logs.length<500)logs.push('['+i+'] '+a.map(x=>typeof x==='object'?JSON.stringify(x):String(x)).join(' '))}
+  };
+  if(inst.onInit)inst.onInit(ea,p);
+  for(i=0;i<N;i++){
+    if(pend){const q=pend;pend=null;
+      if(pos&&(q.exit||(q.open&&q.open.dir!==pos.dir)))closePos(pos.dir>0?O[i]:O[i]+spr,q.open?'ドテン':'決済');
+      if(q.open&&!pos)openPos(q.open,O[i])}
+    if(pos)stops();
+    const eq=pos?bal+((pos.dir>0?C[i]:C[i]+spr)-pos.entry)*pos.dir*cs*pos.lots:bal;
+    if(eq>peak)peak=eq;const d=peak-eq;if(d>dd)dd=d;if(peak>0&&d/peak>ddp)ddp=d/peak;
+    if(full){balA[i]=bal;eqA[i]=eq}
+    if(i<N-1&&inst.onBar){try{inst.onBar(ea,p)}catch(e){throw Object.assign(new Error(e&&e.message||String(e)),{bar:i})}}
+  }
+  i=N-1;if(pos){closePos(pos.dir>0?C[i]:C[i]+spr,'終了');if(full){balA[i]=bal;eqA[i]=bal}}
+  return{st:stats(trades,S,dd,ddp),trades,balA,eqA,logs};
+}
+function norm(P){const o={};for(const k in P){let v=P[k];if(!Array.isArray(v))v=[+v,+v,+v,1];
+  const d=+v[0];o[k]=[d,v[1]!=null?+v[1]:d,v[2]!=null?+v[2]:d,v[3]!=null&&+v[3]>0?+v[3]:1]}return o}
+onmessage=e=>{const m=e.data;try{
+  if(m.type==='load'){D=m.data;N=D.close.length;cache.clear();postMessage({id:m.id});return}
+  compile(m.code);const d=factory(),params=norm(d.params),dp={};for(const k in params)dp[k]=params[k][0];
+  if(m.p)for(const k in dp)if(!(k in m.p)||!isFinite(m.p[k]))m.p[k]=dp[k];
+  if(m.type==='inspect'){postMessage({id:m.id,params});return}
+  if(!d.onBar)throw new Error('onBar(ea, p) 関数が見つかりません');
+  if(!D)throw new Error('価格データがありません');
+  if(m.type==='run'){const t0=performance.now(),r=run(m.p,m.S,true);
+    postMessage({id:m.id,params,...r,ms:performance.now()-t0},[r.balA.buffer,r.eqA.buffer]);return}
+  if(m.type==='opt'){const ks=Object.keys(m.grid),vs=ks.map(k=>m.grid[k]),tot=vs.reduce((a,v)=>a*v.length,1),res=[];let t0=Date.now();
+    for(let c=0;c<tot;c++){let r=c;const p={...m.p},q={};
+      for(let j=ks.length-1;j>=0;j--){const v=vs[j];q[ks[j]]=p[ks[j]]=v[r%v.length];r=Math.floor(r/v.length)}
+      const s=run(p,m.S,false).st;res.push({p:q,net:s.net,pf:s.pf,dd:s.dd,ddp:s.ddp,n:s.n,win:s.win,rf:s.rf,exp:s.exp});
+      if(Date.now()-t0>120){t0=Date.now();postMessage({type:'progress',done:c+1,tot})}}
+    postMessage({id:m.id,res,keys:ks});return}
+}catch(err){postMessage({id:m.id,error:String(err&&err.message||err),bar:err&&err.bar})}};
+</script>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const TPL={
+ma:`// 移動平均クロス：短期線が長期線を上抜けで買い、下抜けで売り（ドテン）
+const params = {
+  fast: [10, 5, 30, 5],     // [初期値, 最小, 最大, ステップ]
+  slow: [40, 20, 100, 10],
+  sl:   [60, 0, 150, 30],   // 損切り pips（0=なし）
+  tp:   [120, 0, 300, 60],  // 利確 pips（0=なし）
+};
+
+function onBar(ea, p) {
+  const f0 = ea.sma(p.fast), f1 = ea.sma(p.fast, 1);
+  const s0 = ea.sma(p.slow), s1 = ea.sma(p.slow, 1);
+  if (f1 <= s1 && f0 > s0) ea.buy({ sl: p.sl, tp: p.tp });
+  if (f1 >= s1 && f0 < s0) ea.sell({ sl: p.sl, tp: p.tp });
+}
+`,
+rsi:`// RSI逆張り：売られすぎから戻ったら買い、買われすぎから戻ったら売り。50で決済
+const params = {
+  period: [14, 7, 28, 7],
+  low:    [30, 20, 40, 5],
+  high:   [70, 60, 80, 5],
+  sl:     [50, 0, 150, 25],
+  tp:     [0, 0, 150, 50],
+};
+
+function onBar(ea, p) {
+  const r0 = ea.rsi(p.period), r1 = ea.rsi(p.period, 1);
+  if (!ea.pos) {
+    if (r1 < p.low && r0 >= p.low) ea.buy({ sl: p.sl, tp: p.tp });
+    if (r1 > p.high && r0 <= p.high) ea.sell({ sl: p.sl, tp: p.tp });
+  } else if ((ea.pos.dir > 0 && r0 > 50) || (ea.pos.dir < 0 && r0 < 50)) {
+    ea.exit();
+  }
+}
+`,
+bb:`// ボリンジャーバンドのブレイクでエントリー、ATRのトレーリングストップで手仕舞い
+const params = {
+  period: [20, 10, 40, 10],
+  dev:    [2, 1.5, 3, 0.5],
+  atr:    [14, 14, 14, 1],
+  trail:  [2.5, 1.5, 4, 0.5],  // ATRの何倍でトレールするか
+  start:  [8, 0, 12, 4],       // この時(UTC)以降だけエントリー
+};
+
+function onBar(ea, p) {
+  const b = ea.bands(p.period, p.dev), c = ea.close();
+  const d = ea.atr(p.atr) * p.trail;
+  if (!ea.pos) {
+    if (ea.hour() < p.start) return;
+    if (c > b.upper) ea.buy();
+    else if (c < b.lower) ea.sell();
+    return;
+  }
+  if (ea.pos.dir > 0) ea.pos.sl = Math.max(ea.pos.sl ?? -Infinity, c - d);
+  else ea.pos.sl = Math.min(ea.pos.sl ?? Infinity, c + d + ea.spread);
+}
+`,
+blank:`// パラメータ：{ 名前: [初期値, 最小, 最大, ステップ] }
+const params = {
+  period: [20, 10, 50, 10],
+};
+
+// 足が確定するたびに呼ばれる。注文は次の足の始値で約定する
+function onBar(ea, p) {
+  // if (条件) ea.buy({ sl: 50, tp: 100 });
+  // if (条件) ea.sell({ sl: 50, tp: 100 });
+  // if (ea.pos && 条件) ea.exit();
+}
+`};
+
+const LS='eatester.v1';let saved={};try{saved=JSON.parse(localStorage.getItem(LS)||'{}')}catch(e){}
+const save=()=>{try{localStorage.setItem(LS,JSON.stringify({code:$('code').value,S:getS(),ps,crit:$('crit').value,minT:$('minT').value}))}catch(e){}};
+const SK=['balance','lots','spread','commission','pip','contract'];
+const getS=()=>Object.fromEntries(SK.map(k=>[k,+$('s_'+k).value||0]));
+
+let data=null,dname='',worker=null,rid=0,pend=new Map(),ps=saved.ps||{},last=null,optRes=null,optKeys=[],mode='eq',busy=false;
+
+/* ---------- worker ---------- */
+function newWorker(){
+  if(worker)worker.terminate();
+  for(const r of pend.values())r.rej({error:'停止しました'});pend.clear();
+  worker=new Worker(URL.createObjectURL(new Blob([$('engine').textContent],{type:'text/javascript'})));
+  worker.onmessage=e=>{const m=e.data;
+    if(m.type==='progress'){$('pbar').firstChild.style.width=(m.done/m.tot*100)+'%';$('status').textContent=`${m.done.toLocaleString()} / ${m.tot.toLocaleString()}`;return}
+    const r=pend.get(m.id);if(!r)return;pend.delete(m.id);m.error?r.rej(m):r.res(m)};
+  if(data)call({type:'load',data:{open:data.O,high:data.H,low:data.L,close:data.C,time:data.T}});
+}
+const call=m=>new Promise((res,rej)=>{m.id=++rid;pend.set(m.id,{res,rej});worker.postMessage(m)});
+
+/* ---------- data ---------- */
+function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function sample(){
+  const r=rng(20241209),n=6000,O=new Float64Array(n),H=new Float64Array(n),L=new Float64Array(n),C=new Float64Array(n),T=new Float64Array(n);
+  const g=()=>{let u=0,v=0;while(!u)u=r();while(!v)v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)};
+  let px=1.0850,drift=0,vol=0.0011,t=Date.UTC(2024,0,1,0);
+  for(let i=0;i<n;i++){
+    while([0,6].includes(new Date(t).getUTCDay()))t+=3600e3;
+    if(r()<1/250)drift=(r()-.5)*0.0006;
+    vol=Math.min(0.003,Math.max(0.0005,vol*(1+g()*0.05)));
+    const h=new Date(t).getUTCHours(),sv=vol*(h>=7&&h<17?1.3:0.7);
+    const o=px,c=o*Math.exp(drift*0.15+g()*sv);
+    O[i]=o;C[i]=c;H[i]=Math.max(o,c)+Math.abs(g())*sv*o*0.6;L[i]=Math.min(o,c)-Math.abs(g())*sv*o*0.6;T[i]=t;px=c;t+=3600e3}
+  setData({O,H,L,C,T},'サンプル：EURUSD風・1時間足・6,000本（乱数で生成した架空の値動き）');
+}
+function pdate(s){
+  s=String(s).trim();let m=s.match(/(\d{4})[.\-\/](\d{1,2})[.\-\/](\d{1,2})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if(m)return Date.UTC(+m[1],m[2]-1,+m[3],+(m[4]||0),+(m[5]||0),+(m[6]||0));
+  m=s.match(/^(\d{4})(\d{2})(\d{2})(?:\s+(\d{1,2}):?(\d{2}))?/);if(m)return Date.UTC(+m[1],m[2]-1,+m[3],+(m[4]||0),+(m[5]||0));
+  if(/^\d{9,13}$/.test(s))return s.length>11?+s:+s*1000;
+  const d=Date.parse(s);return isNaN(d)?NaN:d;
+}
+function parseCSV(text){
+  const lines=text.split(/\r?\n/).filter(l=>l.trim());if(lines.length<30)throw new Error('行数が少なすぎます（30行以上必要）');
+  const f=lines[0],dl=['\t',';',','].map(c=>[c,f.split(c).length]).sort((a,b)=>b[1]-a[1])[0][0];
+  const rows=lines.map(l=>l.split(dl).map(c=>c.trim().replace(/^"|"$/g,'')));
+  let ix,start=0;const h=rows[0].map(c=>c.toLowerCase());
+  if(isNaN(parseFloat(h[h.length-1]))||h.some(c=>/open|close|始値|終値/.test(c))){
+    start=1;const fi=re=>h.findIndex(c=>re.test(c));
+    ix={d:fi(/date|日付|日時|time|timestamp/),t:fi(/^<?time>?$|時刻/),o:fi(/open|始値/),h:fi(/high|高値/),l:fi(/low|安値/),c:fi(/close|終値/)};
+    if(ix.t===ix.d)ix.t=-1;
+  }else{const r=rows[0];ix=/^\d{1,2}:\d{2}/.test(r[1])?{d:0,t:1,o:2,h:3,l:4,c:5}:{d:0,t:-1,o:1,h:2,l:3,c:4}}
+  if([ix.o,ix.h,ix.l,ix.c].some(v=>v<0))throw new Error('始値・高値・安値・終値の列が見つかりません');
+  const a=[];
+  for(let i=start;i<rows.length;i++){const r=rows[i],o=+r[ix.o],hh=+r[ix.h],l=+r[ix.l],c=+r[ix.c];
+    if(![o,hh,l,c].every(isFinite))continue;
+    let t=ix.d>=0?pdate(r[ix.d]+(ix.t>=0?' '+r[ix.t]:'')):NaN;a.push([t,o,hh,l,c])}
+  if(a.length<30)throw new Error('読み取れた足が30本未満です');
+  if(a.every(x=>isFinite(x[0]))){if(a[0][0]>a[a.length-1][0])a.reverse()}else a.forEach((x,i)=>x[0]=i*3600e3);
+  const n=a.length,col=j=>Float64Array.from(a,x=>x[j]);
+  return{T:col(0),O:col(1),H:col(2),L:col(3),C:col(4),n};
+}
+function setData(d,name){
+  data=d;dname=name;
+  let s=0;for(let i=0;i<d.C.length;i+=Math.ceil(d.C.length/100))s=Math.max(s,d.C[i]);
+  $('s_pip').value=s<20?0.0001:s<500?0.01:0.1;if(s>=500)$('s_contract').value=100;else if($('s_contract').value==='100')$('s_contract').value=100000;
+  $('dname').textContent=`${name}　${fdate(d.T[0]).slice(0,10)} 〜 ${fdate(d.T[d.T.length-1]).slice(0,10)}`;
+  newWorker();runBT();
+}
+function loadFile(f){if(!f)return;$('derr').textContent='';
+  f.text().then(t=>{const d=parseCSV(t);setData(d,`${f.name}・${d.n.toLocaleString()}本`)}).catch(e=>$('derr').textContent='読み込めませんでした：'+e.message)}
+
+/* ---------- format ---------- */
+const z=n=>String(n).padStart(2,'0');
+const fdate=t=>{const d=new Date(t);return`${d.getUTCFullYear()}.${z(d.getUTCMonth()+1)}.${z(d.getUTCDate())} ${z(d.getUTCHours())}:${z(d.getUTCMinutes())}`};
+const fm=v=>!isFinite(v)?(v>0?'∞':'—'):v.toLocaleString('ja-JP',{maximumFractionDigits:Math.abs(v)>=1e5?0:2,minimumFractionDigits:Math.abs(v)>=1e5?0:2});
+const fs=v=>(v>0?'+':v<0?'−':'')+fm(Math.abs(v));
+const fn=(v,d=2)=>!isFinite(v)?(v>0?'∞':'—'):v.toFixed(d);
+const pc=v=>(v*100).toFixed(1)+'%';
+const dg=()=>Math.max(0,Math.round(-Math.log10(getS().pip||1e-4))+1);
+const cls=v=>v<0?'neg':v>0?'pos':'';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+
+/* ---------- params ---------- */
+function renderParams(defs){
+  const nps={};
+  for(const k in defs){const [d,mn,mx,st]=defs[k],o=ps[k];
+    nps[k]=o&&o.def===d&&o.dmin===mn&&o.dmax===mx?o:{v:d,opt:mn!==mx,min:mn,max:mx,step:st,def:d,dmin:mn,dmax:mx}}
+  ps=nps;
+  $('prm').innerHTML=Object.keys(ps).map(k=>{const o=ps[k],e=esc(k);
+    return`<tr><td>${e}</td><td><input type="number" step="any" data-k="${e}" data-f="v" value="${o.v}" aria-label="${e} の値"></td>
+    <td><input type="checkbox" data-k="${e}" data-f="opt" ${o.opt?'checked':''} aria-label="${e} を最適化"></td>
+    ${['min','max','step'].map(f=>`<td><input type="number" step="any" data-k="${e}" data-f="${f}" value="${o[f]}" aria-label="${e} ${f}"></td>`).join('')}</tr>`}).join('')
+    ||'<tr><td colspan="6" class="hint">params が定義されていません</td></tr>';
+  combos();
+}
+function grid(){const g={};for(const k in ps){const o=ps[k];if(!o.opt)continue;const v=[];
+  if(!(o.step>0)||o.max<o.min)continue;const n=Math.floor((o.max-o.min)/o.step+1e-9);
+  for(let i=0;i<=n;i++)v.push(+(o.min+i*o.step).toFixed(10));g[k]=v}return g}
+function combos(){const g=grid(),n=Object.values(g).reduce((a,v)=>a*v.length,1),k=Object.keys(g).length;
+  $('opt').textContent=k?`最適化（${n.toLocaleString()}通り）`:'最適化';return{g,n,k}}
+$('prm').addEventListener('input',e=>{const t=e.target,o=ps[t.dataset.k];if(!o)return;
+  o[t.dataset.f]=t.type==='checkbox'?t.checked:+t.value;combos();save()});
+
+/* ---------- run ---------- */
+const pv=()=>Object.fromEntries(Object.keys(ps).map(k=>[k,ps[k].v]));
+function setBusy(b,opt){busy=b;$('run').disabled=$('opt').disabled=b;$('stop').disabled=!b;$('pbar').hidden=!(b&&opt);if(b&&opt)$('pbar').firstChild.style.width='0'}
+function showErr(m){$('err').textContent=m.error?('エラー：'+m.error+(m.bar!=null&&data?`\n（${m.bar}本目 ${fdate(data.T[m.bar])} の onBar 実行中）`:'')):''}
+let ierr=false;
+async function inspect(){try{const m=await call({type:'inspect',code:$('code').value});renderParams(m.params);if(ierr)showErr({});ierr=false}catch(m){showErr(m);ierr=true}}
+async function runBT(){
+  if(!data||busy)return;setBusy(true);$('status').textContent='計算中…';
+  try{const m=await call({type:'run',code:$('code').value,p:pv(),S:getS()});
+    renderParams(m.params);last=m;showErr({});render();$('status').textContent=`${m.ms.toFixed(0)} ms`;
+  }catch(m){showErr(m);$('status').textContent=''}
+  setBusy(false);save();
+}
+async function runOpt(){
+  if(!data||busy)return;const {g,n,k}=combos();
+  if(!k){$('status').textContent='最適化するパラメータにチェックを入れてください';return}
+  if(n>200000){$('status').textContent='組み合わせが多すぎます（20万通りまで）';return}
+  setBusy(true,true);$('status').textContent=`0 / ${n.toLocaleString()}`;const t0=performance.now();
+  try{const m=await call({type:'opt',code:$('code').value,p:pv(),S:getS(),grid:g});
+    optRes=m.res;optKeys=m.keys;renderOpt();otab('optr');$('status').textContent=`${n.toLocaleString()}通り・${((performance.now()-t0)/1000).toFixed(1)}秒`;
+  }catch(m){showErr(m);$('status').textContent=m.error==='停止しました'?'停止しました':''}
+  setBusy(false);save();
+}
+
+/* ---------- render ---------- */
+function render(){
+  const s=last.st,S=getS();
+  $('net').textContent=fs(s.net);$('netp').textContent=`初期資金比 ${s.ret>=0?'+':''}${pc(s.ret)}　最終残高 ${fm(S.balance+s.net)}`;
+  const kv=[['取引数',s.n.toLocaleString()],['勝率',pc(s.win)],['プロフィットファクター',fn(s.pf)],['最大ドローダウン',`${fm(s.dd)}（${pc(s.ddp)}）`],
+    ['期待利得',fs(s.exp)],['リカバリーファクター',fn(s.rf)],['平均利益 / 平均損失',`${fm(s.avgW)} / ${fm(s.avgL)}`],['最大連敗',s.mcl+'回'],
+    ['買い（勝率）',`${s.ln}（${s.ln?pc(s.lw/s.ln):'—'}）`],['売り（勝率）',`${s.sn}（${s.sn?pc(s.sw/s.sn):'—'}）`]];
+  $('kv').innerHTML=kv.map(([k,v])=>`<div><span class="lbl">${k}</span><b>${esc(v)}</b></div>`).join('');
+  const t=last.trades,d=dg(),MAX=1000;
+  $('o_trades').innerHTML=t.length?`<table class="t"><thead><tr><th class="n">#</th><th>売買</th><th class="n">ロット</th><th>開始</th><th class="n">価格</th><th>終了</th><th class="n">価格</th><th class="n">pips</th><th class="n">損益</th><th class="n">残高</th><th>理由</th></tr></thead><tbody>${
+    t.slice(0,MAX).map((x,i)=>`<tr><td class="n">${i+1}</td><td>${x.dir>0?'買い':'売り'}</td><td class="n">${x.lots}</td><td>${fdate(data.T[x.oi])}</td><td class="n">${x.entry.toFixed(d)}</td><td>${fdate(data.T[x.ci])}</td><td class="n">${x.exit.toFixed(d)}</td><td class="n ${cls(x.pips)}">${x.pips.toFixed(1)}</td><td class="n ${cls(x.profit)}">${fs(x.profit)}</td><td class="n">${fm(x.bal)}</td><td>${esc(x.why)}${x.comment?' · '+esc(x.comment):''}</td></tr>`).join('')
+  }</tbody></table>${t.length>MAX?`<p class="hint">先頭${MAX.toLocaleString()}件を表示（全${t.length.toLocaleString()}件）。全件は「CSVでコピー」で取得できます。</p>`:''}`
+    :'<p class="empty">取引はありませんでした。条件やパラメータを見直してください。</p>';
+  $('logs').textContent=last.logs.length?last.logs.join('\n'):'ea.log() の出力はありません。';
+  draw();
+}
+function renderOpt(){
+  if(!optRes)return;const c=$('crit').value,mt=+$('minT').value||0,asc=c==='ddp';
+  const r=optRes.filter(x=>x.n>=mt).sort((a,b)=>asc?a[c]-b[c]:(b[c]-a[c])||(b.net-a.net)).slice(0,200);
+  $('o_optr').innerHTML=r.length?`<table class="t"><thead><tr><th class="n">順位</th>${optKeys.map(k=>`<th class="n">${esc(k)}</th>`).join('')}<th class="n">純損益</th><th class="n">PF</th><th class="n">最大DD%</th><th class="n">取引数</th><th class="n">勝率</th><th class="n">RF</th><th class="n">期待利得</th></tr></thead><tbody>${
+    r.map((x,i)=>`<tr class="click" data-i="${optRes.indexOf(x)}" tabindex="0"><td class="n">${i+1}</td>${optKeys.map(k=>`<td class="n">${x.p[k]}</td>`).join('')}<td class="n ${cls(x.net)}">${fs(x.net)}</td><td class="n">${fn(x.pf)}</td><td class="n">${pc(x.ddp)}</td><td class="n">${x.n}</td><td class="n">${pc(x.win)}</td><td class="n">${fn(x.rf)}</td><td class="n">${fs(x.exp)}</td></tr>`).join('')
+  }</tbody></table><p class="hint">上位${r.length}件（最低取引数 ${mt} 以上）。行をクリックでその値を適用してテスト。過去データに合わせすぎ（過剰最適化）に注意し、別期間のデータでも確かめてください。</p>`
+    :'<p class="empty">条件を満たす結果がありません。最低取引数を下げてください。</p>';
+}
+$('o_optr').addEventListener('click',e=>{const tr=e.target.closest('tr[data-i]');if(!tr)return;const x=optRes[+tr.dataset.i];
+  for(const k in x.p)if(ps[k])ps[k].v=x.p[k];renderParams(Object.fromEntries(Object.keys(ps).map(k=>[k,[ps[k].def,ps[k].dmin,ps[k].dmax,ps[k].step]])));
+  runBT();scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})});
+$('o_optr').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('tr[data-i]'))e.target.click()});
+
+/* ---------- chart ---------- */
+function nice(lo,hi,n){const r=(hi-lo)/n,p=10**Math.floor(Math.log10(r)),m=r/p,st=(m<1.5?1:m<3?2:m<7?5:10)*p,o=[];
+  for(let v=Math.ceil(lo/st)*st;v<=hi+st*1e-6;v+=st)o.push(v);return o}
+function draw(){
+  const cv=$('cv'),box=cv.parentElement,W=box.clientWidth,H=box.clientHeight,dpr=devicePixelRatio||1;if(!W||!H)return;
+  cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
+  const cs=getComputedStyle(document.body),ink=cs.color,mute=getComputedStyle($('legend')).color,acc=getComputedStyle($('pbar').firstChild).backgroundColor,
+    line=getComputedStyle(document.querySelector('.card')).borderTopColor,neg=getComputedStyle($('err')).color;
+  if(!data)return;
+  const N=data.C.length,narrow=W<520,pl=narrow?52:72,pr=10,pt=10,pb=narrow?8:26,pw=W-pl-pr,ph=H-pt-pb;
+  const ser=mode==='eq'&&last?[[last.eqA,acc,1.2],[last.balA,ink,2]]:[[data.C,ink,1.2]];
+  let lo=Infinity,hi=-Infinity;for(const[a]of ser)for(let i=0;i<N;i++){if(a[i]<lo)lo=a[i];if(a[i]>hi)hi=a[i]}
+  if(mode==='px'){for(let i=0;i<N;i++){if(data.L[i]<lo)lo=data.L[i];if(data.H[i]>hi)hi=data.H[i]}}
+  if(hi===lo){hi+=1;lo-=1}const pad=(hi-lo)*.06;lo-=pad;hi+=pad;
+  const X=i=>pl+i/(N-1)*pw,Y=v=>pt+(hi-v)/(hi-lo)*ph;
+  g.font='12px Inter,system-ui,sans-serif';g.textBaseline='middle';g.lineWidth=1;
+  const yt=nice(lo,hi,narrow?3:5),yd=mode==='px'?Math.max(0,dg()-1):0;
+  for(const v of yt){const y=Math.round(Y(v))+.5;g.strokeStyle=line;g.beginPath();g.moveTo(pl,y);g.lineTo(W-pr,y);g.stroke();
+    g.fillStyle=mute;g.textAlign='right';g.fillText(mode==='px'?v.toFixed(yd):fm(v).replace(/\.00$/,''),pl-8,y)}
+  if(!narrow){g.textAlign='center';g.textBaseline='top';const k=Math.max(2,Math.floor(pw/140));
+    for(let j=0;j<=k;j++){const i=Math.round(j/k*(N-1));g.fillStyle=mute;g.textAlign=j===0?'left':j===k?'right':'center';g.fillText(fdate(data.T[i]).slice(0,10),X(i),H-pb+8)}}
+  if(mode==='eq'&&last){const y=Math.round(Y(getS().balance))+.5;g.setLineDash([4,4]);g.strokeStyle=mute;g.beginPath();g.moveTo(pl,y);g.lineTo(W-pr,y);g.stroke();g.setLineDash([])}
+  const step=Math.max(1,Math.floor(N/(pw*2)));
+  for(const[a,c,w]of ser){g.strokeStyle=c;g.lineWidth=w;g.lineJoin='round';g.beginPath();
+    for(let i=0;i<N;i+=step){let mn=a[i],mx=a[i];for(let j=i+1;j<Math.min(N,i+step);j++){if(a[j]<mn)mn=a[j];if(a[j]>mx)mx=a[j]}
+      const x=X(i);if(i===0)g.moveTo(x,Y(a[i]));if(step>1){g.lineTo(x,Y(mx));g.lineTo(x,Y(mn))}else g.lineTo(x,Y(a[i]))}
+    g.stroke()}
+  if(mode==='px'&&last&&last.trades.length<=1500){
+    for(const t of last.trades){const x1=X(t.oi),y1=Y(t.entry),x2=X(t.ci),y2=Y(t.exit),c=t.profit>0?acc:neg;
+      g.strokeStyle=c;g.lineWidth=1;g.globalAlpha=.6;g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke();g.globalAlpha=1;
+      g.fillStyle=c;g.beginPath();const s=t.dir>0?1:-1;g.moveTo(x1,y1-4*s);g.lineTo(x1-4,y1+4*s);g.lineTo(x1+4,y1+4*s);g.fill()}}
+}
+new ResizeObserver(()=>draw()).observe($('cv').parentElement);
+const themeObs=new MutationObserver(()=>draw());themeObs.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>draw());
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;
+  document.querySelectorAll('[data-mode]').forEach(x=>x.setAttribute('aria-selected',x===b));$('legend').style.visibility=mode==='eq'?'':'hidden';draw()});
+
+/* ---------- ui ---------- */
+function otab(k){document.querySelectorAll('[data-o]').forEach(x=>{x.setAttribute('aria-selected',x.dataset.o===k);$('o_'+x.dataset.o).hidden=x.dataset.o!==k})}
+document.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>otab(b.dataset.o));
+$('run').onclick=runBT;$('opt').onclick=runOpt;
+$('stop').onclick=()=>{newWorker();setBusy(false)};
+$('crit').onchange=()=>{renderOpt();save()};$('minT').oninput=()=>{renderOpt();save()};
+SK.forEach(k=>$('s_'+k).addEventListener('change',save));
+$('sample').onclick=sample;
+$('file').onchange=e=>loadFile(e.target.files[0]);
+const dp=$('drop');
+['dragenter','dragover'].forEach(t=>dp.addEventListener(t,e=>{e.preventDefault();dp.classList.add('on')}));
+['dragleave','drop'].forEach(t=>dp.addEventListener(t,e=>{e.preventDefault();dp.classList.remove('on')}));
+dp.addEventListener('drop',e=>loadFile(e.dataTransfer.files[0]));
+$('tpl').onchange=e=>{const v=e.target.value;if(!v)return;$('code').value=TPL[v];e.target.value='';ps={};inspect().then(runBT)};
+let tm;$('code').addEventListener('input',()=>{clearTimeout(tm);tm=setTimeout(()=>{inspect();save()},400)});
+$('code').addEventListener('keydown',e=>{if(e.key==='Tab'&&!e.shiftKey){e.preventDefault();document.execCommand('insertText',false,'  ')}
+  if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();runBT()}});
+$('copy').onclick=async()=>{if(!last)return;const d=dg();
+  const rows=[['no','type','lots','open_time','open_price','close_time','close_price','pips','profit','balance','reason'].join(',')]
+    .concat(last.trades.map((x,i)=>[i+1,x.dir>0?'buy':'sell',x.lots,fdate(data.T[x.oi]),x.entry.toFixed(d),fdate(data.T[x.ci]),x.exit.toFixed(d),x.pips.toFixed(1),x.profit.toFixed(2),x.bal.toFixed(2),x.why].join(',')));
+  try{await navigator.clipboard.writeText(rows.join('\n'));$('copy').textContent='コピーしました'}catch(e){$('copy').textContent='コピーできませんでした'}
+  setTimeout(()=>$('copy').textContent='取引をCSVでコピー',1800)};
+
+/* ---------- start ---------- */
+$('code').value=saved.code||TPL.ma;
+if(saved.S)SK.forEach(k=>{if(saved.S[k]!=null)$('s_'+k).value=saved.S[k]});
+if(saved.crit)$('crit').value=saved.crit;if(saved.minT!=null)$('minT').value=saved.minT;
+$('o_trades').innerHTML='<p class="empty">計算中…</p>';
+sample();
+}
+</script>
+</body>
+</html>
